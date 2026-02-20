@@ -172,13 +172,16 @@ class FilesystemSkill implements Skill {
 
 /**
  * Registry for managing skills
- * Supports loading skills from filesystem with three-level architecture:
- * - Level 1: Metadata (YAML frontmatter) - always loaded
- * - Level 2: Instructions (SKILL.md body) - loaded when triggered
+ * 
+ * Skills are scanned from the filesystem on-demand, not registered/cached.
+ * This allows dynamically generated skills to be discovered at runtime.
+ * 
+ * Architecture:
+ * - Level 1: Metadata (YAML frontmatter) - scanned when needed
+ * - Level 2: Instructions (SKILL.md body) - loaded when skill is triggered
  * - Level 3: Resources (scripts, files) - loaded as needed
  */
 export class SkillRegistry {
-  private skills: Map<string, Skill> = new Map();
   private skillsDirectory: string;
 
   constructor(skillsDirectory?: string) {
@@ -186,15 +189,16 @@ export class SkillRegistry {
   }
 
   /**
-   * Load all skills from the skills directory
-   * Only loads Level 1 metadata at startup
+   * Scan skills directory and return all skill metadata
+   * This is called dynamically to discover skills (Level 1 only)
    */
-  loadFromDirectory(): void {
+  scanSkills(): SkillMetadata[] {
     if (!fs.existsSync(this.skillsDirectory)) {
       console.warn(`Skills directory not found: ${this.skillsDirectory}`);
-      return;
+      return [];
     }
 
+    const skills: SkillMetadata[] = [];
     const entries = fs.readdirSync(this.skillsDirectory, { withFileTypes: true });
 
     for (const entry of entries) {
@@ -206,8 +210,7 @@ export class SkillRegistry {
           try {
             const content = fs.readFileSync(skillMdPath, 'utf-8');
             const { metadata } = parseFrontmatter(content);
-            const skill = new FilesystemSkill(skillPath, metadata);
-            this.register(skill);
+            skills.push(metadata);
           } catch (error) {
             const errorMessage = error instanceof Error ? error.message : 'Unknown error';
             console.warn(`Failed to load skill from ${skillPath}: ${errorMessage}`);
@@ -215,52 +218,28 @@ export class SkillRegistry {
         }
       }
     }
+
+    return skills;
   }
 
   /**
-   * Register a skill
+   * Get a skill instance by name (creates on-demand)
    */
-  register(skill: Skill): void {
-    if (this.skills.has(skill.metadata.name)) {
-      throw new Error(`Skill '${skill.metadata.name}' is already registered`);
+  getSkill(name: string): Skill | undefined {
+    const skillPath = path.join(this.skillsDirectory, name);
+    const skillMdPath = path.join(skillPath, 'SKILL.md');
+
+    if (!fs.existsSync(skillMdPath)) {
+      return undefined;
     }
-    this.skills.set(skill.metadata.name, skill);
-  }
 
-  /**
-   * Get a skill by name
-   */
-  get(name: string): Skill | undefined {
-    return this.skills.get(name);
-  }
-
-  /**
-   * Check if a skill exists
-   */
-  has(name: string): boolean {
-    return this.skills.has(name);
-  }
-
-  /**
-   * Get all registered skills
-   */
-  getAll(): Skill[] {
-    return Array.from(this.skills.values());
-  }
-
-  /**
-   * Get skill names
-   */
-  getNames(): string[] {
-    return Array.from(this.skills.keys());
-  }
-
-  /**
-   * Get all skill metadata (Level 1 only)
-   * This is used for the system prompt - lightweight discovery
-   */
-  getAllMetadata(): SkillMetadata[] {
-    return this.getAll().map((skill) => skill.metadata);
+    try {
+      const content = fs.readFileSync(skillMdPath, 'utf-8');
+      const { metadata } = parseFrontmatter(content);
+      return new FilesystemSkill(skillPath, metadata);
+    } catch {
+      return undefined;
+    }
   }
 
   /**
@@ -268,7 +247,7 @@ export class SkillRegistry {
    * This loads Level 2 (instructions) and Level 3 (resources) as needed
    */
   async execute(name: string, params: Record<string, unknown>): Promise<string> {
-    const skill = this.get(name);
+    const skill = this.getSkill(name);
     if (!skill) {
       throw new Error(`Skill '${name}' not found`);
     }
@@ -284,23 +263,34 @@ export class SkillRegistry {
 
   /**
    * Get tools definition for LLM (function calling format)
-   * Uses Level 1 metadata only
+   * Scans skills directory and uses Level 1 metadata only
    */
   getToolsDefinition(): unknown[] {
-    return this.getAll().map((skill) => ({
+    const skills = this.scanSkills();
+    return skills.map((skill) => ({
       type: 'function',
       function: {
-        name: skill.metadata.name,
-        description: skill.metadata.description,
-        parameters: skill.parameters,
+        name: skill.name,
+        description: skill.description,
+        parameters: {
+          type: 'object',
+          properties: {
+            query: {
+              type: 'string',
+              description: 'The user request or query related to this skill',
+            },
+          },
+        },
       },
     }));
   }
 
   /**
-   * Clear all registered skills
+   * Get all skill metadata (Level 1 only)
+   * This is used for the system prompt - lightweight discovery
+   * Scans the directory each time to discover new skills
    */
-  clear(): void {
-    this.skills.clear();
+  getAllMetadata(): SkillMetadata[] {
+    return this.scanSkills();
   }
 }

@@ -13,7 +13,7 @@ export class Agent {
   private messages: Message[] = [];
   private workingDirectory: string;
   private skillsDirectory: string;
-  private systemPrompt: string;
+  private baseSystemPrompt: string;
 
   private buildSystemPrompt(skillMetadata: SkillMetadata[]): string {
     let prompt = `You are a helpful AI assistant with access to various skills.
@@ -39,7 +39,7 @@ You have access to the following skills. When the user's request matches a skill
 
   constructor(config: AgentConfig = {}, skillsDirectoryOrRegistry?: string | SkillRegistry) {
     this.client = new QwenClient(config);
-    
+
     // Support both string path and SkillRegistry for backward compatibility
     if (typeof skillsDirectoryOrRegistry === 'string') {
       this.skillsDirectory = skillsDirectoryOrRegistry;
@@ -51,19 +51,23 @@ You have access to the following skills. When the user's request matches a skill
       this.skillsDirectory = path.join(process.cwd(), 'src', 'skills');
       this.registry = new SkillRegistry(this.skillsDirectory);
     }
-    
+
     this.workingDirectory = config.workingDirectory || process.cwd();
 
-    // Load skills from filesystem (Level 1 metadata only)
-    this.registry.loadFromDirectory();
+    // Base system prompt (without skills - skills are added dynamically per request)
+    this.baseSystemPrompt = `You are a helpful AI assistant with access to various skills.
+You can help users with file operations, running commands, and searching for files.
 
-    // Build system prompt with skill metadata
-    this.systemPrompt = this.buildSystemPrompt(this.registry.getAllMetadata());
+When you need to perform an action, use the available skills/functions.
+Always explain what you're doing and provide clear, helpful responses.
 
-    // Initialize with system prompt
+If a skill call fails, try to recover gracefully or explain the issue to the user.
+`;
+
+    // Initialize with base system prompt
     this.messages.push({
       role: 'system',
-      content: this.systemPrompt,
+      content: this.baseSystemPrompt,
     });
   }
 
@@ -75,9 +79,30 @@ You have access to the following skills. When the user's request matches a skill
   }
 
   /**
+   * Build and update system prompt with current skills
+   * Called before each LLM request to include newly generated skills
+   */
+  private updateSystemPromptWithSkills(): void {
+    const skills = this.registry.getAllMetadata();
+    const fullPrompt = this.buildSystemPrompt(skills);
+    
+    // Update the system message in history
+    const systemMessageIndex = this.messages.findIndex(m => m.role === 'system');
+    if (systemMessageIndex !== -1) {
+      this.messages[systemMessageIndex] = {
+        role: 'system',
+        content: fullPrompt,
+      };
+    }
+  }
+
+  /**
    * Process a user message and get a response
    */
   async chat(userMessage: string, verbose = false): Promise<string> {
+    // Update system prompt with current skills (discovers any new skills)
+    this.updateSystemPromptWithSkills();
+
     // Add user message to history
     this.messages.push({
       role: 'user',
@@ -89,7 +114,7 @@ You have access to the following skills. When the user's request matches a skill
       console.log(chalk.dim('\n--- Thinking ---'));
     }
 
-    // Get response from LLM
+    // Get response from LLM with fresh tools definition
     const tools = this.registry.getToolsDefinition();
     let response = await this.client.chat(this.messages, tools);
 
@@ -168,7 +193,7 @@ You have access to the following skills. When the user's request matches a skill
     this.messages = [
       {
         role: 'system',
-        content: this.systemPrompt,
+        content: this.baseSystemPrompt,
       },
     ];
   }

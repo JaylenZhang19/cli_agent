@@ -28,12 +28,11 @@ export function createCLI(): Command {
     .description('List available skills')
     .action(() => {
       const registry = new SkillRegistry();
-      registry.loadFromDirectory();
 
       console.log(chalk.bold('\nAvailable Skills:\n'));
-      for (const skill of registry.getAll()) {
-        console.log(chalk.cyan(`  ${skill.metadata.name}`));
-        console.log(chalk.dim(`    ${skill.metadata.description}`));
+      for (const skill of registry.scanSkills()) {
+        console.log(chalk.cyan(`  ${skill.name}`));
+        console.log(chalk.dim(`    ${skill.description}`));
         console.log();
       }
     });
@@ -53,7 +52,6 @@ async function runAgent(options: {
   const apiKey = options.key || process.env.DASHSCOPE_API_KEY;
 
   const registry = new SkillRegistry();
-  registry.loadFromDirectory();
 
   const agent = new Agent(
     {
@@ -103,9 +101,9 @@ async function runAgent(options: {
         return;
       } else if (trimmed.toLowerCase() === 'skills') {
         console.log(chalk.bold('\nAvailable Skills:\n'));
-        for (const skill of registry.getAll()) {
-          console.log(chalk.cyan(`  ${skill.metadata.name}`));
-          console.log(chalk.dim(`    ${skill.metadata.description}`));
+        for (const skill of registry.scanSkills()) {
+          console.log(chalk.cyan(`  ${skill.name}`));
+          console.log(chalk.dim(`    ${skill.description}`));
         }
         console.log();
         prompt();
