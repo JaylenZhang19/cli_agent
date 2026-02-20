@@ -45,10 +45,10 @@ You have access to the following skills. When the user's request matches a skill
       this.skillsDirectory = skillsDirectoryOrRegistry;
       this.registry = new SkillRegistry(this.skillsDirectory);
     } else if (skillsDirectoryOrRegistry instanceof SkillRegistry) {
-      this.skillsDirectory = skillsDirectoryOrRegistry['skillsDirectory'] || path.join(process.cwd(), 'skills');
+      this.skillsDirectory = skillsDirectoryOrRegistry['skillsDirectory'] || path.join(process.cwd(), 'src', 'skills');
       this.registry = skillsDirectoryOrRegistry;
     } else {
-      this.skillsDirectory = path.join(process.cwd(), 'skills');
+      this.skillsDirectory = path.join(process.cwd(), 'src', 'skills');
       this.registry = new SkillRegistry(this.skillsDirectory);
     }
     

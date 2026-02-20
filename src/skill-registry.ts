@@ -182,7 +182,7 @@ export class SkillRegistry {
   private skillsDirectory: string;
 
   constructor(skillsDirectory?: string) {
-    this.skillsDirectory = skillsDirectory || path.join(process.cwd(), 'skills');
+    this.skillsDirectory = skillsDirectory || path.join(process.cwd(), 'src', 'skills');
   }
 
   /**
